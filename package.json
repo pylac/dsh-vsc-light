@@ -2,7 +2,7 @@
   "name": "dsh-vsc-light",
   "displayName": "dsh-vsc-light",
   "description": "%extension.description%",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "pylac",
   "license": "MIT",
   "icon": "res/dsh-vsc-light-icon.png",

@@ -25,11 +25,15 @@ import { getCookie, reauthenticate } from './auth';
  *   1. Plain HTTP — request/response, handled by the http.createServer handler
  *   2. WebSocket — protocol upgrade, handled separately via the 'upgrade' event
  *
- * Three critical header rewrites (missing any one causes DSH to reject):
+ * Four critical header rewrites (missing any one causes DSH to reject):
  *   - Host    → DSH's trust fence checks whether Host points to itself
  *   - Cookie  → passes DSH authentication
  *   - Origin / Referer → DSH's browser-trust fence only trusts its own origin;
  *                        without rewriting, it returns 403
+ *   - Sec-Fetch-Site → same-origin: DSH 0.3 rejects cross-site requests. The iframe is
+ *                        cross-site relative to the enclosing vscode-webview:// document,
+ *                        even though the request has already passed this proxy's guard
+ *                        and its Origin has been rewritten to DSH's origin.
  *
  * Security model (see the header of util/proxy-guard.ts):
  *   This proxy injects authentication and rewrites Origin to a value DSH trusts,
@@ -151,6 +155,9 @@ export function startProxy(tp: number): Promise<number> {
                             String(rawHeaders[i + 1]).replace(/127\.0\.0\.1:\d+/, `127.0.0.1:${targetPort}`),
                             sessionSecret
                         );
+                    } else if (name === 'sec-fetch-site') {
+                        // DSH 0.3 refuses cross-site requests (see forwardHttp).
+                        rawHeaders[i + 1] = 'same-origin';
                     }
                 }
 
@@ -340,6 +347,14 @@ function forwardHttp(clientReq: http.IncomingMessage, clientRes: http.ServerResp
             String(clientReq.headers.referer).replace(/127\.0\.0\.1:\d+/, `127.0.0.1:${targetPort}`),
             sessionSecret
         );
+    }
+    // DSH 0.3's source policy rejects requests whose Sec-Fetch-Site is cross-site. In a VS Code
+    // webview the DSH iframe is cross-site relative to the top-level vscode-webview:// document,
+    // so the browser sends cross-site even though this request has passed the proxy's own guard.
+    // Present it to DSH as same-origin, consistent with the Origin rewrite above; otherwise
+    // document navigations return 403 "forbidden" and the panel never loads.
+    if (clientReq.headers['sec-fetch-site'] !== undefined) {
+        forwardHeaders['sec-fetch-site'] = 'same-origin';
     }
 
     // Document requests get the link bridge injected, so the body must arrive uncompressed.
